@@ -4,6 +4,21 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.0.4] – 2026-11-28
+
+### Fixed
+- **Portrait videos are no longer stretched.** Clips filmed upright (iPhone,
+  Sony FX3 and other cameras held vertically) store landscape pixels plus a
+  rotation tag. Their proxies came out squeezed into 16:9. Now the proxy gets
+  the same landscape pixels and the same rotation tag as the original, so
+  DaVinci Resolve shows and links both in the same orientation. The log shows
+  the rotation (e.g. `↻90°`). The self test checks this as well.
+
+### Changed
+- **Proxy size (1:4, 1:2, 1:1) is chosen in the main window** again instead
+  of in Settings. The **minimum resolution** moved to Settings, since it is
+  rarely changed. Existing settings are kept.
+
 ## [1.0.3] – 2026-11-14
 
 ### Changed

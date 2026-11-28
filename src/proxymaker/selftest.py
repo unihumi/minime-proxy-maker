@@ -137,6 +137,30 @@ def run(report_path: str | None = None) -> int:
             return ", ".join(got)
         _check(rep, "proxy sizes", scales)
 
+        # Hochkant-Clip (iPhone/FX3): quere Pixel + Drehmarkierung. Der Proxy muss
+        # dieselbe Markierung behalten und darf das Bild nicht verzerren.
+        def portrait():
+            rot = work / "portrait" / "rotated.mp4"
+            rot.parent.mkdir(parents=True)
+            r = subprocess.run(
+                [state["ffmpeg"], "-v", "error", "-display_rotation", "90",
+                 "-i", str(state["clip"]), "-c", "copy", str(rot)],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, creationflags=_NO_WINDOW, timeout=60)
+            src = core.probe(state["ffmpeg"], rot)
+            if r.returncode != 0 or src is None or abs(src.rotation) != 90:
+                raise RuntimeError("could not create a rotated test clip")
+            dst = work / "portrait" / "Proxy" / "rotated.mov"
+            core.encode(state["ffmpeg"], rot, src, min_size=(320, 180),
+                        dst=dst, codec="prores", cpu_only=True)
+            out = core.probe(state["ffmpeg"], dst)
+            if out is None or (out.width, out.height) != (480, 270):
+                raise RuntimeError(f"size {out and (out.width, out.height)}, expected 480x270")
+            if out.rotation != src.rotation:
+                raise RuntimeError(f"rotation {out.rotation} != {src.rotation}")
+            return f"480x270, rotation {out.rotation:g}° kept"
+        _check(rep, "portrait clip", portrait)
+
     def brawcheck():
         tool = braw.find()
         if not tool:

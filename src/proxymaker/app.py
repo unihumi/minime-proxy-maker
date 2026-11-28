@@ -331,23 +331,25 @@ STRINGS = {
         "idle": "Bereit",
         "empty_hint": "Dateien oder Ordner hineinziehen",
         "or": "oder",
-        "info_tip": "Proxies werden in {scale} gerendert (änderbar in den "
-                    "Einstellungen ⚙), aber nie kleiner als die Mindestauflösung – "
+        "info_tip": "Proxies werden in {scale} gerendert, aber nie kleiner als "
+                    "die Mindestauflösung ({min}, änderbar in den Einstellungen ⚙) – "
                     "Breite und Höhe gelten einzeln. Das Seitenverhältnis bleibt "
                     "immer erhalten, kleineres Material wird nicht hochskaliert.\n\n"
-                    "Die Mindestauflösung gilt für alle Dateien, die danach "
-                    "hinzugefügt werden. Das Format kann man pro Datei in der "
-                    "Liste noch ändern.",
+                    "Die Proxy-Größe gilt ab dem nächsten Renderstart für alle "
+                    "Dateien. Das Format kann man pro Datei in der Liste noch ändern.",
         "scale_4": "Viertelauflösung (1:4)",
         "scale_2": "halber Auflösung (1:2)",
         "scale_1": "voller Auflösung (1:1)",
-        "set_scale": "Proxy-Größe",
-        "set_scale_4": "1:4 – Viertelauflösung (Standard)",
-        "set_scale_2": "1:2 – halbe Auflösung",
-        "set_scale_1": "1:1 – volle Auflösung (keine Verkleinerung)",
-        "set_scale_hint": "Gilt ab dem nächsten Renderstart für alle Dateien. Die "
-                          "Mindestauflösung im Hauptfenster gilt weiterhin; bei 1:1 "
-                          "hat sie keine Wirkung.",
+        "main_scale_4": "Proxy 1:4 – Viertel",
+        "main_scale_2": "Proxy 1:2 – Hälfte",
+        "main_scale_1": "Proxy 1:1 – volle Größe",
+        "scale_tip": "Proxy-Größe im Verhältnis zur Quelle",
+        "set_min": "Mindestauflösung",
+        "set_min_hint": "Proxies werden nie kleiner als diese Auflösung – Breite und "
+                        "Höhe gelten einzeln, das Seitenverhältnis bleibt erhalten. "
+                        "Wichtig vor allem bei 1:4 und kleinem Quellmaterial; bei 1:1 "
+                        "hat sie keine Wirkung.\n\nGilt für alle Dateien, die danach "
+                        "hinzugefügt werden.",
         "add_tip": "Dateien oder Ordner hinzufügen",
         "add_files": "Dateien …",
         "add_dir": "Ordner …",
@@ -555,22 +557,24 @@ STRINGS = {
         "idle": "Ready",
         "empty_hint": "Drop files or folders here",
         "or": "or",
-        "info_tip": "Proxies are rendered at {scale} (change in Settings ⚙), but "
-                    "never smaller than the minimum resolution – width and height "
-                    "count separately. The aspect ratio is always preserved and "
-                    "smaller footage is never upscaled.\n\nThe minimum resolution "
-                    "applies to all files added afterwards. The format can still "
-                    "be changed per file in the list.",
+        "info_tip": "Proxies are rendered at {scale}, but never smaller than the "
+                    "minimum resolution ({min}, change in Settings ⚙) – width and "
+                    "height count separately. The aspect ratio is always preserved "
+                    "and smaller footage is never upscaled.\n\nThe proxy size "
+                    "applies to all files from the next render start. The format "
+                    "can still be changed per file in the list.",
         "scale_4": "quarter resolution (1:4)",
         "scale_2": "half resolution (1:2)",
         "scale_1": "full resolution (1:1)",
-        "set_scale": "Proxy size",
-        "set_scale_4": "1:4 – quarter resolution (default)",
-        "set_scale_2": "1:2 – half resolution",
-        "set_scale_1": "1:1 – full resolution (no downscaling)",
-        "set_scale_hint": "Applies to all files from the next render start. The "
-                          "minimum resolution in the main window still applies; "
-                          "at 1:1 it has no effect.",
+        "main_scale_4": "Proxy 1:4 – quarter",
+        "main_scale_2": "Proxy 1:2 – half",
+        "main_scale_1": "Proxy 1:1 – full size",
+        "scale_tip": "Proxy size relative to the source",
+        "set_min": "Minimum resolution",
+        "set_min_hint": "Proxies are never smaller than this – width and height count "
+                        "separately, the aspect ratio is preserved. Matters mostly "
+                        "at 1:4 with small source footage; at 1:1 it has no "
+                        "effect.\n\nApplies to all files added afterwards.",
         "add_tip": "Add files or folders",
         "add_files": "Files …",
         "add_dir": "Folder …",
@@ -654,6 +658,27 @@ def scale_setting() -> int:
     except (TypeError, ValueError):
         v = core.DEFAULT_SCALE
     return v if v in core.SCALES else core.DEFAULT_SCALE
+
+
+def min_index() -> int:
+    """Index in MIN_PRESETS; len(MIN_PRESETS) = benutzerdefiniert."""
+    try:
+        i = int(settings().value("min_index", 1))  # Standard: 960 x 540
+    except (TypeError, ValueError):
+        i = 1
+    return i if 0 <= i <= len(MIN_PRESETS) else 1
+
+
+def min_size_setting() -> tuple[int, int]:
+    i = min_index()
+    if i < len(MIN_PRESETS):
+        return MIN_PRESETS[i]
+    st = settings()
+    try:  # gerade Werte, weil die Codecs gerade Pixelmasse brauchen
+        w, h = int(st.value("custom_w", 960)), int(st.value("custom_h", 540))
+    except (TypeError, ValueError):
+        w, h = 960, 540
+    return (max(16, w) // 2 * 2, max(16, h) // 2 * 2)
 
 
 def output_root() -> str | None:
@@ -848,10 +873,11 @@ class Worker(QThread):
             self.log.emit(logline("tag_skip", src.name, tr("skip_novideo")))
             return False
         w, h = core.output_size(info.width, info.height, min_size, codec)
+        rot = f" · ↻{info.rotation:g}°" if info.rotation else ""
         gpu_dec = "" if cpu_only or not accel.hwaccel_args(info.vcodec) else " · GPU-Dec"
         self.log.emit(logline("tag_enc", src.name,
                               f"{info.width}x{info.height} → {w}x{h} "
-                              f"{CODEC_SHORT[codec]}{self._hw_note(codec, cpu_only)}{gpu_dec}"))
+                              f"{CODEC_SHORT[codec]}{self._hw_note(codec, cpu_only)}{gpu_dec}{rot}"))
         core.encode(self.ffmpeg, src, info, progress, self.cancel.is_set,
                     min_size, codec=codec, cpu_only=cpu_only)
         return True
@@ -1718,15 +1744,36 @@ class SettingsDialog(QDialog):
             lambda i: settings().setValue("codec", self.codec.itemData(i)))
         lay.addWidget(self.codec)
 
-        # ---- Proxy-Groesse
-        heading("set_scale", tr("set_scale_hint"))
-        self.scale = QComboBox()
-        for d in core.SCALES:
-            self.scale.addItem(tr(f"set_scale_{d}"), d)
-        self.scale.setCurrentIndex(max(0, self.scale.findData(scale_setting())))
-        self.scale.currentIndexChanged.connect(self._scale_changed)
-        self.scale.setEnabled(not busy)
-        lay.addWidget(self.scale)
+        # ---- Mindestaufloesung (die Proxy-Groesse steht im Hauptfenster)
+        heading("set_min", tr("set_min_hint"))
+        mrow = QHBoxLayout()
+        mrow.setSpacing(8)
+        self.min_combo = QComboBox()
+        for w, h in MIN_PRESETS:
+            self.min_combo.addItem(f"min {w} × {h}", (w, h))
+        self.min_combo.addItem(tr("custom_item"), None)
+        self.custom_w = QSpinBox()
+        self.custom_h = QSpinBox()
+        for sb, val, key, pre in ((self.custom_w, 960, "custom_w", "width"),
+                                  (self.custom_h, 540, "custom_h", "height")):
+            sb.setRange(16, 8192)
+            sb.setSingleStep(2)
+            sb.setSuffix(" px")
+            sb.setPrefix(tr(pre))
+            try:
+                sb.setValue(int(st.value(key, val)))
+            except (TypeError, ValueError):
+                sb.setValue(val)
+        self.min_combo.setCurrentIndex(min_index())
+        mrow.addWidget(self.min_combo)
+        mrow.addWidget(self.custom_w)
+        mrow.addWidget(self.custom_h)
+        mrow.addStretch()
+        lay.addLayout(mrow)
+        self.min_combo.currentIndexChanged.connect(self._min_changed)
+        self.custom_w.valueChanged.connect(self._save_min)
+        self.custom_h.valueChanged.connect(self._save_min)
+        self._sync_min()
 
         # ---- Speicherort
         heading("set_dest", tr("set_dest_info"))
@@ -1831,10 +1878,22 @@ class SettingsDialog(QDialog):
             want = min(want, int(screen.availableGeometry().height() * 0.9))
         self.resize(max(self.minimumWidth(), body.sizeHint().width() + 20), want)
 
-    # ---- Proxy-Groesse
-    def _scale_changed(self, i: int):
-        settings().setValue("scale", int(self.scale.itemData(i)))
-        self.main.apply_scale()
+    # ---- Mindestaufloesung
+    def _sync_min(self):
+        custom = self.min_combo.currentData() is None
+        self.custom_w.setVisible(custom)
+        self.custom_h.setVisible(custom)
+
+    def _min_changed(self, *_):
+        self._sync_min()
+        self._save_min()
+
+    def _save_min(self, *_):
+        st = settings()
+        st.setValue("min_index", self.min_combo.currentIndex())
+        st.setValue("custom_w", self.custom_w.value())
+        st.setValue("custom_h", self.custom_h.value())
+        self.main.apply_scale()  # Info-Text im Hauptfenster nennt die Mindestaufloesung
 
     # ---- Speicherort
     def _sync_dest(self):
@@ -2011,20 +2070,10 @@ class MainWindow(QMainWindow):
         # ---- eine schlanke Optionszeile
         row = QHBoxLayout()
         row.setSpacing(8)
-        self.min_combo = QComboBox()
-        for w, h in MIN_PRESETS:
-            self.min_combo.addItem(f"min {w} × {h}", (w, h))
-        self.min_combo.addItem("", None)
-        row.addWidget(self.min_combo)
-        self.custom_w = QSpinBox()
-        self.custom_h = QSpinBox()
-        for sb, val in ((self.custom_w, 960), (self.custom_h, 540)):
-            sb.setRange(16, 8192)
-            sb.setSingleStep(2)
-            sb.setValue(val)
-            sb.setSuffix(" px")
-        row.addWidget(self.custom_w)
-        row.addWidget(self.custom_h)
+        self.scale_combo = QComboBox()
+        for d in core.SCALES:
+            self.scale_combo.addItem("", d)
+        row.addWidget(self.scale_combo)
         self.info = InfoIcon()
         row.addWidget(self.info)
         row.addStretch()
@@ -2130,15 +2179,9 @@ class MainWindow(QMainWindow):
         global LANG
         st = settings()
         LANG = system_language()  # Start in Systemsprache, Flagge nur pro Sitzung
-        self.custom_w.setValue(int(st.value("custom_w", 960)))
-        self.custom_h.setValue(int(st.value("custom_h", 540)))
-        idx = int(st.value("min_index", 1))  # Standard: 960 x 540
-        if 0 <= idx < self.min_combo.count():
-            self.min_combo.setCurrentIndex(idx)
-        self.min_combo.currentIndexChanged.connect(self._min_changed)
-        self.custom_w.valueChanged.connect(self._save_min_setting)
-        self.custom_h.valueChanged.connect(self._save_min_setting)
-        self._min_changed()
+        self.scale_combo.setCurrentIndex(
+            max(0, self.scale_combo.findData(scale_setting())))
+        self.scale_combo.currentIndexChanged.connect(self._scale_changed)
         self.b_perf.setChecked(str(st.value("perf", "low")) == "normal")
         accel.set_mode("normal" if self.b_perf.isChecked() else "low")
         # Start immer passend zum Hell/Dunkel-Modus des Betriebssystems
@@ -2205,11 +2248,11 @@ class MainWindow(QMainWindow):
         self.b_theme.setToolTip(f"{tr('theme_tip')} → {tr('theme_' + nxt)}")
         self.b_help.setToolTip(tr("about_tip"))
         self.b_settings.setToolTip(tr("settings_tip"))
-        self.min_combo.setItemText(self.min_combo.count() - 1, tr("custom_item"))
+        for i in range(self.scale_combo.count()):
+            self.scale_combo.setItemText(i, tr(f"main_scale_{self.scale_combo.itemData(i)}"))
+        self.scale_combo.setToolTip(tr("scale_tip"))
         self._update_watch_label()
-        self.custom_w.setPrefix(tr("width"))
-        self.custom_h.setPrefix(tr("height"))
-        self.info.set_text(tr("info_tip", scale=tr(f"scale_{scale_setting()}")))
+        self._update_info()
         self.area.empty_label.setText(tr("empty_hint"))
         self.area.link_files.setText(tr("add_files"))
         self.area.link_dir.setText(tr("add_dir"))
@@ -2232,11 +2275,16 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------ Mindestaufloesung
     def min_size(self) -> tuple[int, int]:
-        data = self.min_combo.currentData()
-        if data:
-            return tuple(data)
-        # gerade Werte, weil die Codecs gerade Pixelmasse brauchen
-        return (self.custom_w.value() // 2 * 2, self.custom_h.value() // 2 * 2)
+        return min_size_setting()
+
+    def _update_info(self):
+        w, h = self.min_size()
+        self.info.set_text(tr("info_tip", scale=tr(f"scale_{scale_setting()}"),
+                              min=f"{w} × {h}"))
+
+    def _scale_changed(self, i: int):
+        settings().setValue("scale", int(self.scale_combo.itemData(i)))
+        self.apply_scale()
 
     def codec(self) -> str:
         c = str(settings().value("codec", core.DEFAULT_CODEC))
@@ -2253,7 +2301,7 @@ class MainWindow(QMainWindow):
     def apply_scale(self):
         if not self.busy():  # Groesse bleibt waehrend des Renderns fest
             core.set_scale(scale_setting())
-        self.info.set_text(tr("info_tip", scale=tr(f"scale_{scale_setting()}")))
+        self._update_info()
 
     def watching(self) -> bool:
         return setting_bool("watch_on", False) and bool(watch_dirs())
@@ -2348,18 +2396,6 @@ class MainWindow(QMainWindow):
         accel.set_mode("normal" if on else "low")
         settings().setValue("perf", "normal" if on else "low")
         self.retranslate()
-
-    def _min_changed(self, *_):
-        custom = self.min_combo.currentData() is None
-        self.custom_w.setVisible(custom)
-        self.custom_h.setVisible(custom)
-        self._save_min_setting()
-
-    def _save_min_setting(self, *_):
-        st = settings()
-        st.setValue("min_index", self.min_combo.currentIndex())
-        st.setValue("custom_w", self.custom_w.value())
-        st.setValue("custom_h", self.custom_h.value())
 
     # -------------------------------------------------------------- REDline
     def ensure_redline(self) -> str | None:
@@ -2607,6 +2643,7 @@ class MainWindow(QMainWindow):
         self.b_go.setProperty("stop", run)
         self.b_go.style().polish(self.b_go)
         self.b_go.setEnabled((run or startable) and not self._checking)
+        self.scale_combo.setEnabled(not run and not self._checking)  # fest waehrend des Renderns
         self.b_clear.setVisible(bool(self.rows))
 
     # -------------------------------------------------------------- Anzeige

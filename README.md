@@ -22,9 +22,10 @@ automatically.
   identical timecode and frame rate; or all in one folder with the source
   structure recreated.
 - **Sensible size** – 1:4 (quarter, default), 1:2 (half) or 1:1 (full)
-  resolution, chosen in Settings, never below a minimum you choose (640×360,
-  960×540 default, 1280×720, 1920×1080 or custom; width and height checked
-  separately). Aspect ratio preserved, nothing upscaled.
+  resolution, chosen in the main window, never below a minimum set in Settings
+  (640×360, 960×540 default, 1280×720, 1920×1080 or custom; width and height
+  checked separately). Aspect ratio preserved, nothing upscaled. Portrait clips
+  (iPhone, cameras held upright) keep their rotation tag, like the original.
 - **Codecs** – ProRes 422 Proxy (default), DNxHR LB, CineForm or light H.264;
   selectable globally and per file. Container is always MOV.
 - **Audio untouched** – PCM, AAC and ALAC copied bit-exact; everything else

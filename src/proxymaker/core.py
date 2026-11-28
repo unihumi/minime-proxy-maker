@@ -165,6 +165,7 @@ class MediaInfo:
     audio_codecs: list = field(default_factory=list)     # je Tonspur, in Reihenfolge
     wb: Optional[tuple] = None                           # (R, B)-Verstaerkung, nur RAW
     fps: float = 0.0                                     # 0 wenn unbekannt
+    rotation: float = 0.0                                # Drehmarkierung (z.B. 90 bei Hochkant-iPhone/FX3)
 
 
 _RE_VIDEO = re.compile(r"Stream #\d+:\d+.*?: Video: .*?\b(\d{2,5})x(\d{2,5})\b")
@@ -175,6 +176,7 @@ _RE_COLOR = re.compile(r"\((?:tv|pc)(?:,\s*([\w-]+)(?:/([\w-]+)/([\w-]+))?)?")
 _RE_DUR = re.compile(r"Duration: (\d+):(\d\d):(\d\d(?:\.\d+)?)")
 _RE_TC = re.compile(r"timecode\s*:\s*(\d\d:\d\d:\d\d[:;]\d\d)")
 _RE_FPS = re.compile(r"(\d+(?:\.\d+)?) fps")
+_RE_ROT = re.compile(r"Display Matrix: rotation of (-?\d+(?:\.\d+)?) degrees")
 
 
 def probe(ffmpeg: str, src: Path) -> Optional[MediaInfo]:
@@ -192,7 +194,16 @@ def probe(ffmpeg: str, src: Path) -> Optional[MediaInfo]:
     color = ("", "", "")
     vcodec = ""
     acodecs: list[str] = []
+    rotation = 0.0
+    in_video = False  # Zeilen nach der 1. Videospur (Side data) gehoeren zu ihr
     for line in out.splitlines():
+        if "Stream #" in line:
+            in_video = False
+        elif in_video:
+            r = _RE_ROT.search(line)
+            if r:
+                rotation = float(r.group(1))
+            continue
         if "attached pic" in line:
             continue  # Cover-Bild einer Audiodatei
         a = _RE_ACODEC.search(line)
@@ -201,6 +212,7 @@ def probe(ffmpeg: str, src: Path) -> Optional[MediaInfo]:
             continue
         m = _RE_VIDEO.search(line)
         if m and size is None:
+            in_video = True
             size = (int(m.group(1)), int(m.group(2)))
             v = _RE_VCODEC.search(line)
             vcodec = v.group(1) if v else ""
@@ -218,7 +230,7 @@ def probe(ffmpeg: str, src: Path) -> Optional[MediaInfo]:
         dur = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
     m = _RE_TC.search(out)
     return MediaInfo(size[0], size[1], dur, m.group(1) if m else None,
-                     vcodec, color, acodecs, fps=fps)
+                     vcodec, color, acodecs, fps=fps, rotation=rotation)
 
 
 # Tonspuren, die bit-genau ins MOV kopiert werden koennen; alles andere -> PCM 24 Bit
@@ -441,7 +453,11 @@ def build_cmd(ffmpeg: str, src: Path, dst_tmp: Path, info: MediaInfo,
     extra = {"com.steeptwo.proxymaker.white_balance":
              f"auto (R x{info.wb[0]:.3f}, B x{info.wb[1]:.3f})"} if info.wb else None
     cmd = [
-        ffmpeg, "-hide_banner", "-nostdin", "-y", *inargs, "-i", str(src),
+        # -noautorotate: Hochkant-Clips (iPhone, FX3 ...) speichern quere Pixel plus
+        # Drehmarkierung. Der Proxy bekommt dieselben queren Pixel und dieselbe
+        # Markierung wie das Original, damit Resolve beide gleich behandelt.
+        ffmpeg, "-hide_banner", "-nostdin", "-y", *inargs, "-noautorotate",
+        "-i", str(src),
         "-map", "0:v:0", "-map", "0:a?",        # 1. Videospur + alle Tonspuren
         "-vf", vf,
         *vargs,
